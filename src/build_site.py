@@ -6,6 +6,7 @@ Run:  python scripts/build_site.py          -> writes kafu-site/ (index.html, ma
 kafu-site/ is its own git repo. ONLY the files written here go to GitHub: never trackers/, me/, applications/.
 """
 import json
+import re
 import subprocess
 import sys
 from datetime import datetime
@@ -101,7 +102,11 @@ def build_site():
     SITE.mkdir(exist_ok=True)
     page = build_dashboard.build()
     page = page.replace("</title>", "</title>" + HEAD, 1).replace("</body>", TAIL + "</body>", 1)
-    (SITE / "index.html").write_text(page, encoding="utf-8")
+    # Write only when the content changed (not just the clock), so GitHub gets a commit only for real changes.
+    old = SITE / "index.html"
+    strip = lambda s: re.sub(r"آخر تحديث \d{1,2}:\d{2}", "", s)
+    if not old.exists() or strip(old.read_text(encoding="utf-8")) != strip(page):
+        old.write_text(page, encoding="utf-8")
     (SITE / "manifest.webmanifest").write_text(json.dumps(MANIFEST, ensure_ascii=False, indent=1), encoding="utf-8")
     (SITE / "sw.js").write_text(SW, encoding="utf-8")
     (SITE / ".nojekyll").write_text("", encoding="utf-8")
@@ -129,7 +134,13 @@ def push():
         return
     git("commit", "-m", f"تحديث اللوحة {datetime.now():%Y-%m-%d %H:%M}")
     r = git("push", "-q", "origin", "HEAD")
-    print("pushed" if r.returncode == 0 else "push failed: " + (r.stderr or r.stdout).strip())
+    msg = "pushed" if r.returncode == 0 else "push failed: " + (r.stderr or r.stdout).strip()
+    print(msg)
+    try:
+        with (ROOT / "logs" / "kafu_app.log").open("a", encoding="utf-8") as f:
+            f.write(f"{datetime.now():%Y-%m-%d %H:%M} site {msg}\n")
+    except OSError:
+        pass
 
 
 if __name__ == "__main__":

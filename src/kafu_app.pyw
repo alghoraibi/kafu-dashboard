@@ -117,12 +117,28 @@ def open_window():
     webbrowser.open(URL)
 
 
+def sync_loop():
+    """Every 30 minutes: rebuild the public site and push it to GitHub Pages if the content changed."""
+    import time
+    while True:
+        try:
+            import build_site
+            importlib.reload(build_dashboard)
+            importlib.reload(build_site)
+            build_site.build_site()
+            build_site.push()
+        except Exception:
+            log("sync: " + traceback.format_exc().splitlines()[-1])
+        time.sleep(1800)
+
+
 def main():
     if running():
         open_window()
         return
     srv = ThreadingHTTPServer((HOST, PORT), Handler)
     log("server started")
+    threading.Thread(target=sync_loop, daemon=True).start()
     if "--no-window" not in sys.argv:
         threading.Timer(0.6, open_window).start()
     srv.serve_forever()
