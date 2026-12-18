@@ -1,0 +1,132 @@
+"""Kafu desktop app: opens the life dashboard full-window and keeps it fresh.
+
+Double-click (or the desktop shortcut "كفو") -> starts a tiny server on 127.0.0.1:8765
+(this computer only), then opens Chrome/Edge in app mode, maximized.
+Every page load rebuilds the dashboard from the files, and the page reloads every 5 minutes.
+POST /health saves manual health entries to trackers/health.csv.
+"""
+import csv
+import importlib
+import shutil
+import subprocess
+import sys
+import threading
+import traceback
+import urllib.request
+import webbrowser
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+sys.path.insert(0, str(HERE))
+import build_dashboard  # noqa: E402
+
+HOST, PORT = "127.0.0.1", 8765
+URL = f"http://{HOST}:{PORT}/"
+LOG = ROOT / "logs" / "kafu_app.log"
+HEALTH = ROOT / "trackers" / "health.csv"
+FIELDS = ["date", "steps", "sleep", "water", "mood"]
+
+
+def log(msg):
+    try:
+        with LOG.open("a", encoding="utf-8") as f:
+            f.write(f"{datetime.now():%Y-%m-%d %H:%M} {msg}\n")
+    except OSError:
+        pass
+
+
+def save_health(form):
+    d = (form.get("date") or [""])[0][:10]
+    try:
+        datetime.strptime(d, "%Y-%m-%d")
+    except ValueError:
+        return
+    new = {k: (form.get(k) or [""])[0].strip()[:12] for k in FIELDS[1:]}
+    rows = []
+    if HEALTH.exists():
+        with HEALTH.open(encoding="utf-8-sig", newline="") as f:
+            rows = list(csv.DictReader(f))
+    row = next((r for r in rows if r.get("date") == d), None)
+    if row is None:
+        row = {"date": d}
+        rows.append(row)
+    for k, v in new.items():
+        if v:
+            row[k] = v
+    with HEALTH.open("w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=FIELDS, extrasaction="ignore")
+        w.writeheader()
+        w.writerows(rows)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _send(self, code, body=b"", ctype="text/html; charset=utf-8", extra=None):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Cache-Control", "no-store")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if self.path.startswith("/ping"):
+            return self._send(200, b"kafu", "text/plain")
+        if self.path not in ("/", "/index.html") and not self.path.startswith("/?"):
+            return self._send(404, b"not found", "text/plain")
+        try:
+            importlib.reload(build_dashboard)
+            page = build_dashboard.build()
+            (ROOT / "dashboard.html").write_text(page, encoding="utf-8")
+            self._send(200, page.encode("utf-8"))
+        except Exception:
+            log(traceback.format_exc())
+            self._send(500, "<p dir=rtl>صار خطأ في بناء اللوحة. شوف logs/kafu_app.log</p>".encode("utf-8"))
+
+    def do_POST(self):
+        origin = self.headers.get("Origin")
+        if origin and origin.rstrip("/") != URL.rstrip("/"):
+            return self._send(403, b"forbidden", "text/plain")
+        if self.path != "/health":
+            return self._send(404, b"not found", "text/plain")
+        n = min(int(self.headers.get("Content-Length") or 0), 4096)
+        save_health(parse_qs(self.rfile.read(n).decode("utf-8", "replace")))
+        self._send(303, extra={"Location": "/#health"})
+
+
+def running():
+    try:
+        return urllib.request.urlopen(URL + "ping", timeout=1).read() == b"kafu"
+    except Exception:
+        return False
+
+
+def open_window():
+    for exe in (shutil.which("chrome"), r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+                r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"):
+        if exe and Path(exe).exists():
+            subprocess.Popen([exe, f"--app={URL}", "--start-maximized"])
+            return
+    webbrowser.open(URL)
+
+
+def main():
+    if running():
+        open_window()
+        return
+    srv = ThreadingHTTPServer((HOST, PORT), Handler)
+    log("server started")
+    if "--no-window" not in sys.argv:
+        threading.Timer(0.6, open_window).start()
+    srv.serve_forever()
+
+
+if __name__ == "__main__":
+    main()
