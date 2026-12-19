@@ -4,15 +4,22 @@ Run:  python scripts/build_dashboard.py   -> writes dashboard.html
 The desktop app (scripts/kafu_app.pyw) imports build() and serves it live.
 
 Reads trackers/*.csv, trackers/tasks.md, me/growth-plan.md, briefings/*.md,
+trackers/health_tarin.json (sleep, heart, steps and shifts, drawn by health_view.py),
 trackers/health.csv (manual entries) and OneDrive/Kafu/health/* (iPhone Shortcut exports).
+build(public=True) is the GitHub Pages copy: it leaves out tasks about passwords.
 Design: glass, colors follow the time of day (see design-previews/dashboard-glass-v2.html).
 """
 import csv
 import html
+import json
 import os
 import re
+import sys
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import health_view as hv  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 T = ROOT / "trackers"
@@ -94,7 +101,7 @@ def read_health():
     return days
 
 
-def build():
+def build(public=False):
     today = date.today()
     now = datetime.now()
 
@@ -113,6 +120,8 @@ def build():
         return f'<span class="tg ok">بعد {n} يوم</span>'
 
     tasks = read_open_tasks()
+    if public:
+        tasks = [t for t in tasks if not re.search(r"سري|كلمة السر|password", t["task"], re.I)]
     for t in tasks:
         t["d"] = days_left(to_date(t["due"]))
     tasks.sort(key=lambda t: (t["d"] is None, t["d"] if t["d"] is not None else 0))
@@ -163,21 +172,35 @@ def build():
 
     health = read_health()
     h_today = health.get(today, {})
-    h_last = health.get(today - timedelta(days=1), {})
+    tarin = hv.load()
 
     # ------------------------------------------------------------ blocks
+    def red(t):
+        return "🔴" in t["task"] + t["prio"]
+
+    def split_time(text):
+        """'🔴 الساعة 8:05 ص: أرسل ...' -> ('أرسل ...', '8:05 ص')"""
+        text = text.replace("🔴", "").strip()
+        m = re.match(r"الساعة (\d{1,2}:\d{2} [صم]):?\s*(.+)", text)
+        return (m.group(2), m.group(1)) if m else (text, "")
+
+    urgent = sorted([t for t in tasks if t["d"] == 0 or (t["d"] is not None and t["d"] < 0 and red(t) and "جلسة تطوير" not in t["task"])],
+                    key=lambda t: (t["d"] != 0, not red(t), t["d"]))
+
+    tasks.sort(key=lambda t: urgent.index(t) if t in urgent else 99)  # what matters now leads the list
+
     def next_block():
-        overdue = [t for t in tasks if t["d"] is not None and t["d"] < 0]
+        if urgent:
+            text, at = split_time(urgent[0]["task"])
+            when = "اليوم" + (f" {at}" if at else "") if urgent[0]["d"] == 0 else f'متأخرة {-urgent[0]["d"]} يوم'
+            return f'<div class="next glass"><div><small>الأهم الحين · {when}</small><b>{esc(text)}</b></div></div>'
         if next_s and not did_today:
             n = next_s
-            go = f'<a class="go" href="{esc(n["link"])}" target="_blank" rel="noopener">ابدأ</a>' if n["link"].startswith("http") else '<span class="go">ابدأ</span>'
+            go = f'<a class="go" href="{esc(n["link"])}" target="_blank" rel="noopener">ابدأ</a>' if n["link"].startswith("http") else ""
             return (f'<div class="next glass"><div><small>خطوتك الجاية · 15 دقيقة</small><b>{esc(n["skill"])}: {esc(n["start"])}</b>'
                     f'<p class="calm">ما عندك خلق؟ النسخة الـ5 دقايق: {esc(n["mini"])}</p></div>{go}</div>')
-        if overdue:
-            return (f'<div class="next glass"><div><small>خطوتك الجاية</small><b>{esc(overdue[0]["task"])}</b>'
-                    f'<p class="calm">متأخرة {-overdue[0]["d"]} يوم. خلّصها وارتاح.</p></div></div>')
         if tasks:
-            return f'<div class="next glass"><div><small>خطوتك الجاية</small><b>{esc(tasks[0]["task"])}</b></div></div>'
+            return f'<div class="next glass"><div><small>خطوتك الجاية</small><b>{esc(split_time(tasks[0]["task"])[0])}</b></div></div>'
         return '<div class="next glass"><div><small>خطوتك الجاية</small><b>ما عليك شي مستعجل. استانس 🌿</b></div></div>'
 
     def task_rows():
@@ -237,36 +260,6 @@ def build():
             return head + '<p class="calm">خلصت السبرنت 🎉 قل لكفو نبدأ الجاي.</p>'
         return head + f'<p class="calm" style="margin-top:10px">الجاية {esc(next_s["id"])}: {esc(next_s["task"])}</p>'
 
-    def health_block():
-        steps = h_today.get("steps")
-        sleep = h_today.get("sleep") or h_last.get("sleep")
-        water = h_today.get("water")
-        mood = h_today.get("mood")
-        moods = {1: "😞", 2: "😕", 3: "😐", 4: "🙂", 5: "😄"}
-        def tile(label, val, unit, goal=None):
-            v = "—" if val is None else (f"{val:,.0f}" if val >= 100 else f"{val:g}")
-            g = ""
-            if goal and val is not None:
-                g = f'<div class="bar"><i style="width:{min(100, 100 * val / goal):.0f}%"></i></div>'
-            return f'<div class="ht"><b>{v}</b><span>{label}{(" · " + unit) if unit else ""}</span>{g}</div>'
-        tiles = (tile("خطوات اليوم", steps, "", 8000) + tile("نوم", sleep, "ساعة", 7.5)
-                 + tile("موية", water, "كوب", 8) + f'<div class="ht"><b>{moods.get(int(mood), "—") if mood else "—"}</b><span>مزاجك</span></div>')
-        week = [(today - timedelta(days=i)) for i in range(6, -1, -1)]
-        mx = max([health.get(d, {}).get("steps") or 0 for d in week] + [1])
-        spark = "".join(
-            f'<div class="sp"><i style="height:{max(4, 100 * (health.get(d, {}).get("steps") or 0) / mx):.0f}%"></i><span>{"اليوم" if d == today else ["ن","ث","ر","خ","ج","س","ح"][d.weekday()]}</span></div>'
-            for d in week)
-        src = "من الآيفون" if PHONE_HEALTH.exists() and any(PHONE_HEALTH.glob("*")) else "ما وصل شي من الآيفون للحين، تقدر تدخلها يدوي"
-        form = (f'<form class="hform" method="post" action="/health" data-live>'
-                f'<input type="hidden" name="date" value="{today.isoformat()}">'
-                f'<label>خطوات<input name="steps" inputmode="numeric" placeholder="{"" if steps is None else f"{steps:.0f}"}"></label>'
-                f'<label>نوم (ساعة)<input name="sleep" inputmode="decimal" placeholder="{"" if sleep is None else sleep}"></label>'
-                f'<label>موية (كوب)<input name="water" inputmode="numeric" placeholder="{"" if water is None else f"{water:.0f}"}"></label>'
-                f'<label>مزاج 1–5<input name="mood" inputmode="numeric" placeholder="{"" if mood is None else f"{mood:.0f}"}"></label>'
-                f'<button>حفظ</button></form>')
-        return (f'<div class="htiles">{tiles}</div><div class="spark">{spark}</div>'
-                f'<p class="calm">{src}</p>{form}')
-
     def brief_block():
         if not briefs:
             return '<p class="empty">ما فيه موجز بعد.</p>'
@@ -278,7 +271,7 @@ def build():
         """A short, whole title: the first clause, then whole words up to n letters (no dots)."""
         s = re.sub(r"\s+", " ", (s or "").replace("**", "")).strip()
         s = re.sub(r"^Confidential\s*[—-]\s*", "", s)
-        s = re.split(r"\s\(|\s—\s|\s·\s", s)[0].strip(" :،,")
+        s = re.split(r"\s\(|\s—\s|\s·\s|،\s", s)[0].strip(" :،,")
         if len(s) <= n:
             return s
         words, out = s.split(" "), ""
@@ -290,7 +283,10 @@ def build():
         while len(parts) > 1 and parts[-1] in ("في", "من", "على", "عن", "إلى", "و", "لو", "مع", "of", "and", "the", "–", "-"):
             parts.pop()
         return " ".join(parts).strip(" :،,") or s[:n]
-    if next_s and not did_today:
+    if urgent:
+        nx, at = split_time(urgent[0]["task"])
+        nn = "اليوم" + (f" {at}" if at else "") if urgent[0]["d"] == 0 else f'متأخرة {-urgent[0]["d"]} يوم'
+    elif next_s and not did_today:
         nx, nn = f'{next_s["skill"]}: {next_s["start"]}', f'النسخة القصيرة: {next_s["mini"]}'
     elif tasks:
         nx, nn = tasks[0]["task"], ""
@@ -300,46 +296,57 @@ def build():
                  key=lambda a: a.get("next_followup"))
     wdata = {
         "at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "next": cut(nx, 60), "note": cut(nn, 50),
-        "tasks": [{"t": cut(t["task"], 34), "due": t["due"] if to_date(t["due"]) else ""} for t in tasks[:8]],
+        "next": cut(nx, 36), "note": cut(nn, 50),
+        "tasks": [{"t": cut(split_time(t["task"])[0], 34), "due": t["due"] if to_date(t["due"]) else "", "at": split_time(t["task"])[1]}
+                  for t in tasks[:8]],
         "follow": [{"t": cut(a.get("job"), 30), "due": a.get("next_followup")} for a in fol[:4]],
         "streak": streak, "steps": int(h_today["steps"]) if h_today.get("steps") is not None else -1,
         "dash": DASH_URL,
+        "plan": [{"d": x[0], "a": x[2], "b": x[3]} for x in (tarin or {}).get("plan", []) if x[0] >= today.isoformat()][:7],
+        "avg": round(hv.avg_hours(tarin), 1) if tarin else 0,
     }
     wdir = ROOT / "kafu-widget"
-    if wdir.exists():
-        import json
+    if wdir.exists() and not public:
         (wdir / "data.json").write_text(json.dumps(wdata, ensure_ascii=False, indent=1), encoding="utf-8")
 
     kpis = [("مهام خلال 7 أيام", len(due_tasks)), ("متابعات خلال 7 أيام", len(due_follow)),
             ("تقديمات مرسلة", len(apps)), ("أيام متتالية", streak)]
+
+    growth = f'<section class="glass" id="growth"><h2>تطوري</h2>{growth_block()}</section>'
+    health_sections, inputs_section = growth, ""
+    if tarin:
+        health_sections = (f'<section class="glass wide" id="health"><h2>صحتي <small>آخر سحب {hv.fd(tarin["pulled"])}</small></h2>{hv.tiles(tarin)}</section>'
+                           f'<section class="glass wide" id="sleep"><h2>نومي كل يوم</h2>{hv.sleep_card(tarin)}</section>'
+                           f'<section class="glass"><h2>متى أنام <small>حسب الشفتات الجاية</small></h2>{hv.plan_card(tarin, today)}</section>'
+                           f'<div class="stack"><section class="glass"><h2>دقايق التمرين كل أسبوع</h2>{hv.move_card(tarin)}</section>{growth}</div>')
+        inputs_section = f'<section class="glass wide" id="inputs"><h2>إدخالاتك اليوم</h2>{hv.inputs_card(tarin)}</section>'
 
     body = f"""
 <div class="blob x"></div><div class="blob y"></div><div class="blob z"></div>
 <main>
 <header class="hello"><div><h1 data-greet>هلا أحمد</h1><p><span data-date></span> · آخر تحديث {now.strftime('%H:%M')}</p></div>
 <span class="mood" data-mood></span></header>
-{next_block()}
-<div class="kpis" id="today">{''.join(f'<div class="kpi glass"><b>{n}</b><span>{esc(l)}</span></div>' for l, n in kpis)}</div>
+<div class="top2" id="today">{next_block()}{hv.now_card(tarin) if tarin else ""}</div>
+<div class="kpis">{''.join(f'<div class="kpi glass"><b>{n}</b><span>{esc(l)}</span></div>' for l, n in kpis)}</div>
 <div class="grid">
 <section class="glass" id="tasks"><h2>المهام</h2>{task_rows()}</section>
-<section class="glass" id="health"><h2>صحتي</h2>{health_block()}</section>
-<section class="glass" id="growth"><h2>تطوري</h2>{growth_block()}</section>
 <section class="glass" id="apps"><h2>التقديمات والمتابعة</h2>{app_rows()}</section>
+{health_sections}
 <section class="glass wide" id="jobs"><h2>مسار الوظايف</h2>{job_rows()}</section>
 <section class="glass"><h2>الاشتراكات <small>(تجديد خلال 7 أيام: {len(renewals)})</small></h2>{subs_block()}</section>
 <section class="glass"><h2>آخر موجز</h2>{brief_block()}</section>
+{inputs_section}
 </div>
 <footer>كفو · يتحدث لحاله كل 5 دقايق وانت فاتح التطبيق</footer>
 </main>
-<nav class="tabbar glass"><a href="#today">اليوم</a><a href="#tasks">المهام</a><a href="#health">صحتي</a><a href="#jobs">الوظايف</a><a href="#growth">تطوري</a></nav>"""
+<nav class="tabbar glass"><a href="#today">اليوم</a><a href="#tasks">المهام</a><a href="#health">صحتي</a><a href="#jobs">الوظايف</a><a href="#inputs">إدخالات</a></nav>"""
 
     return ('<!DOCTYPE html>\n<html lang="ar" dir="rtl"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
             '<meta name="color-scheme" content="light dark"><title>كفو — لوحة حياتي</title>'
             '<meta name="claude:search" content="A personal life dashboard in Arabic: next step, open tasks, job applications and follow-ups, growth streak and daily health. Glass cards whose colors follow the time of day. Also called a life planner or personal home page.">'
             '<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&display=swap" rel="stylesheet">'
-            f'<style>{CSS}</style></head><body data-t="morning">{body}<script>{JS}</script></body></html>')
+            f'<style>{CSS}{hv.CSS}</style></head><body data-t="morning">{body}<script>{JS}{hv.JS}</script></body></html>')
 
 
 # ---------------------------------------------------------------- style
@@ -372,11 +379,11 @@ body[data-t="night"] .go{color:#2a2226}
 .kpi{padding:14px 18px}.kpi b{display:block;font-size:28px;font-weight:600;color:var(--acc);line-height:1.2;font-variant-numeric:tabular-nums}
 .kpi span{font-size:12.5px;color:var(--mut)}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-section{padding:18px 20px;scroll-margin-top:20px;min-width:0}section.wide{grid-column:1/-1}
+.stack{display:flex;flex-direction:column;gap:14px;min-width:0}section{padding:18px 20px;scroll-margin-top:20px;min-width:0}section.wide{grid-column:1/-1}
 h2{font-size:15px;font-weight:600;margin-bottom:10px}h2 small{font-weight:400;color:var(--mut);font-size:12px}
 ul{list-style:none}
 li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}
-li:last-child{border:0}li small{display:block;color:var(--mut);font-size:12px}
+li>span:first-child{overflow-wrap:anywhere;min-width:0}li:last-child{border:0}li small{display:block;color:var(--mut);font-size:12px}
 .tg{font-size:11.5px;padding:3px 10px;border-radius:999px;white-space:nowrap;flex-shrink:0}
 .hot{background:var(--hotbg);color:var(--hot)}.soon{background:var(--soonbg);color:var(--soon)}.ok{background:var(--okbg);color:var(--ok)}.tg.calm{background:var(--pill);color:var(--mut)}
 .pills{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
@@ -392,21 +399,11 @@ details{margin-top:8px}summary{cursor:pointer;color:var(--acc);font-size:13px;pa
 pre{white-space:pre-wrap;font-family:inherit;font-size:13px;color:var(--ink);margin-top:6px}
 .htiles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
 .ht{background:var(--pill);border-radius:14px;padding:10px 12px}.ht b{display:block;font-size:20px;font-weight:600;color:var(--acc)}.ht span{font-size:12px;color:var(--mut)}
-.spark{display:flex;gap:8px;align-items:flex-end;height:70px;margin:14px 0 8px}
-.sp{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px}
-.sp i{display:block;width:100%;max-width:26px;border-radius:7px 7px 3px 3px;background:var(--acc);opacity:.55}.sp:last-child i{opacity:1}
-.sp span{font-size:10.5px;color:var(--mut)}
-.hform{display:none;grid-template-columns:repeat(4,1fr) auto;gap:8px;margin-top:10px;align-items:end}
-body.live .hform{display:grid}
-.hform label{font-size:11.5px;color:var(--mut);display:flex;flex-direction:column;gap:3px}
-.hform input{font:inherit;font-size:14px;color:var(--ink);background:var(--g);border:1px solid var(--line);border-radius:10px;padding:7px 9px;width:100%}
-.hform button{font:inherit;font-size:14px;border:0;border-radius:10px;padding:8px 16px;background:var(--acc);color:#fff;cursor:pointer}
-body[data-t="night"] .hform button{color:#2a2226}
 footer{color:var(--mut);font-size:12px;margin-top:18px;text-align:center}
 .tabbar{display:none}
 @media (max-width:900px){
  main{padding:22px 20px 36px}.grid{grid-template-columns:1fr}section.wide{grid-column:auto}
- li,.job{padding:12px 0}.hform{grid-template-columns:repeat(2,1fr)}.hform button{grid-column:1/-1;padding:11px}
+ li,.job{padding:12px 0}
 }
 @media (max-width:620px){
  main{padding:16px 14px calc(96px + env(safe-area-inset-bottom))}

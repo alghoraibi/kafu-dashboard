@@ -100,7 +100,7 @@ def make_icons():
 
 def build_site():
     SITE.mkdir(exist_ok=True)
-    page = build_dashboard.build()
+    page = build_dashboard.build(public=True)
     page = page.replace("</title>", "</title>" + HEAD, 1).replace("</body>", TAIL + "</body>", 1)
     # Write only when the content changed (not just the clock), so GitHub gets a commit only for real changes.
     old = SITE / "index.html"
@@ -114,7 +114,7 @@ def build_site():
     # The code that builds the dashboard, so it can be edited later. Code only: no tracker data.
     src = SITE / "src"
     src.mkdir(exist_ok=True)
-    for name in ("build_dashboard.py", "build_site.py", "kafu_app.pyw"):
+    for name in ("build_dashboard.py", "health_view.py", "build_site.py", "kafu_app.pyw"):
         (src / name).write_text((HERE / name).read_text(encoding="utf-8"), encoding="utf-8")
     wsrc = src / "iphone-widget"
     wsrc.mkdir(exist_ok=True)
