@@ -1,1 +1,32 @@
-{"skill": "ac03dee0.4b81cdae", "harness": "1.1", "name": "كفو يومي", "prompt": "My Kafu life dashboard on the iPhone home screen: the next step, open tasks with how late they are, job application follow-ups, growth streak and steps; glassy calm colors that change with the time of day; updates itself automatically; tap opens the full dashboard.", "look": {"level": 3, "style": "Planner page of the hour", "idea": "What to do next, and what is late", "hero": "the next step in words on a soft well", "archetype": "color-coded list", "palette": "blue-mint morning, sage noon, rose evening, warm dark night", "type": "rounded"}, "hosts": [], "location": false, "settings": [], "connector": null, "feed": true, "updates": [{"kind": "clock", "origin": "inferred", "every": 240}, {"kind": "chat", "origin": "asked", "words": "updates itself automatically"}]}
+{
+ "skill": "48b56b1a.1ee4cf66",
+ "harness": "1.1",
+ "name": "كفو يومي",
+ "prompt": "My Kafu life dashboard on the iPhone home screen: the most important thing at the top with the next sleep window, then open tasks with how late they are and job application follow-ups, the growth streak, and my own entries at the bottom (4 ticks before sleep and cups of water); glassy calm colors that change with the time of day; updates itself automatically; tap opens the full dashboard.",
+ "look": {
+  "level": 3,
+  "style": "Planner page of the hour",
+  "idea": "What to do next, and what is late",
+  "hero": "the next step in words on a soft well",
+  "archetype": "color-coded list",
+  "palette": "blue-mint morning, sage noon, rose evening, warm dark night",
+  "type": "rounded"
+ },
+ "hosts": [],
+ "location": false,
+ "settings": [],
+ "connector": null,
+ "feed": true,
+ "updates": [
+  {
+   "kind": "clock",
+   "origin": "inferred",
+   "every": 180
+  },
+  {
+   "kind": "chat",
+   "origin": "asked",
+   "words": "updates itself automatically"
+  }
+ ]
+}
