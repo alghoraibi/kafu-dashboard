@@ -21,7 +21,7 @@ body[data-t="night"]{--bg:linear-gradient(150deg,#221c1f 0%,#2a2226 55%,#1f1a1c 
 .blob.z{width:260px;height:260px;background:var(--b3);top:42%;left:40%}
 main{max-width:1240px;margin:0 auto;padding:24px 24px 110px}
 .glass{background:var(--g);border:1px solid var(--gb);backdrop-filter:blur(18px) saturate(140%);-webkit-backdrop-filter:blur(18px) saturate(140%);border-radius:20px;box-shadow:0 8px 28px var(--sh)}
-.lock{position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;padding:20px;background:var(--bg)}.lock[hidden]{display:none}.lock .glass{width:100%;max-width:420px;padding:24px}.lock h2{font-size:24px}.lock input{font-size:22px;text-align:center;letter-spacing:4px;margin:8px 0}.lock button{width:100%;margin-top:8px}
+.lock{position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;padding:20px;background:var(--bg)}.lock[hidden]{display:none}.lock .glass{width:100%;max-width:420px;padding:24px}.lock h2{font-size:24px}.lock input{margin:8px 0}.lock input[type=password]{font-size:22px;text-align:center;letter-spacing:4px}.lock button{width:100%;margin-top:8px}
 header{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;margin-bottom:14px;flex-wrap:wrap}
 header h1{font-size:32px;font-weight:600;line-height:1.1}header p{font-size:14px;color:var(--mut);margin-top:4px}
 #sync{font-size:13px;padding:6px 12px;border-radius:999px;background:var(--pill);color:var(--mut)}
@@ -96,10 +96,9 @@ ol.steps{padding-inline-start:22px;font-size:15px}ol.steps li{margin:6px 0}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style></head><body data-t="morning">
 <div class="lock" id="lock"><div class="glass"><h2 id="lkH">كفو</h2><p class="muted" id="lkP">أدخل رمزك</p>
-<form id="lkF"><div id="lkUrlW" hidden><label>رابط سكربت الجدول<input id="lkUrl" dir="ltr" inputmode="url" placeholder="https://script.google.com/macros/s/…/exec"></label></div>
-<input id="lkPin" type="password" inputmode="numeric" autocomplete="current-password" aria-label="الرمز"><input id="lkPin2" type="password" inputmode="numeric" autocomplete="new-password" aria-label="أعد الرمز" hidden>
+<form id="lkF"><input id="lkPin" type="password" inputmode="numeric" autocomplete="current-password" aria-label="الرمز"><input id="lkPin2" type="password" inputmode="numeric" autocomplete="new-password" aria-label="أعد الرمز" hidden>
 <button class="pri" type="submit" id="lkB">افتح</button></form><p class="muted" id="lkMsg" role="status"></p>
-<details id="lkHelp" hidden><summary>كيف أجهز السكربت؟</summary><ol class="steps"><li>افتح جدول «كفو بيانات» في درايف من الكمبيوتر.</li><li>Extensions ثم Apps Script، امسح اللي فيه والصق الكود من الزر تحت.</li><li>Deploy ثم New deployment ثم Web app. Execute as: Me. Who has access: Anyone. اضغط Deploy ووافق على الصلاحيات.</li><li>انسخ رابط Web app والصقه فوق.</li></ol><button type="button" id="copyGs">انسخ كود السكربت</button></details>
+<div id="lkHelp" hidden><ol class="steps"><li>من الكمبيوتر افتح جدول «كفو بيانات» في درايف.</li><li>Extensions ثم Apps Script، امسح اللي فيه والصق الكود من الزر تحت.</li><li>Deploy ثم New deployment ثم Web app. Execute as: Me. Who has access: Anyone. اضغط Deploy ووافق على الصلاحيات.</li><li>انسخ رابط Web app وارسله لـ Claude في المحادثة، وهو يركبه في الصفحة.</li></ol><button type="button" id="copyGs">انسخ كود السكربت</button></div>
 </div></div>
 <div class="blob x"></div><div class="blob y"></div><div class="blob z"></div>
 <main>
@@ -366,14 +365,13 @@ $('#copyGs').addEventListener('click',async()=>{try{const t=await (await fetch('
 $('#relock').addEventListener('click',()=>{PIN='';LS.set('pin','');showLock('انقفلت')});
 let mode='pin';
 async function showLock(msg){$('#lock').hidden=false;$('#lkMsg').textContent=msg||'';$('#lkPin').value='';$('#lkPin2').value='';
- const needUrl=!apiUrl();$('#lkUrlW').hidden=!needUrl;$('#lkHelp').hidden=!needUrl;$('#lkPin2').hidden=true;
- if(needUrl){mode='url';$('#lkH').textContent='أهلا في كفو';$('#lkP').textContent='الصق رابط سكربت الجدول عشان نبدأ';$('#lkPin').hidden=true;$('#lkB').textContent='كمل';return}
+ const needUrl=!apiUrl();$('#lkHelp').hidden=!needUrl;$('#lkF').hidden=needUrl;$('#lkPin2').hidden=true;
+ if(needUrl){mode='url';$('#lkH').textContent='باقي خطوة وحدة';$('#lkP').textContent='جهز سكربت الجدول مرة وحدة، وبعدها تفتح كفو برمزك من أي مكان';return}
  $('#lkPin').hidden=false;
  try{const j=await call({action:'status'});if(j.setup){mode='setup';$('#lkH').textContent='اختار رمزك';$('#lkP').textContent='6 أرقام أو أكثر، تختاره أنت وما تقوله لأحد';$('#lkPin2').hidden=false;$('#lkB').textContent='احفظ الرمز';return}}
  catch(e){$('#lkMsg').textContent='ما قدرت أوصل للسكربت، تأكد من الرابط';}
  mode='pin';$('#lkH').textContent='كفو';$('#lkP').textContent='أدخل رمزك';$('#lkB').textContent='افتح';$('#lkPin').focus()}
 $('#lkF').addEventListener('submit',async e=>{e.preventDefault();const p=$('#lkPin').value.trim();
- if(mode==='url'){const u=$('#lkUrl').value.trim();if(!/^https:\/\/script\.google(usercontent)?\.com\//.test(u)){$('#lkMsg').textContent='الرابط لازم يبدأ بـ https://script.google.com';return}LS.set('url',u);return showLock()}
  if(mode==='setup'){if(p.length<6){$('#lkMsg').textContent='الرمز لازم 6 أرقام أو أكثر';return}if(p!==$('#lkPin2').value.trim()){$('#lkMsg').textContent='الرمزين مو نفس بعض';return}
   try{const j=await call({action:'setup',pin:p});if(!j.ok){$('#lkMsg').textContent=j.err==='already_set'?'فيه رمز محفوظ من قبل':'ما انحفظ';return}}catch(x){$('#lkMsg').textContent='ما قدرت أوصل للسكربت';return}}
  PIN=p;$('#lkMsg').textContent='أفتح…';

@@ -3,7 +3,6 @@
 // ما فيه أي رمز سري هنا. الرمز تختاره أنت من الصفحة أول مرة، وينحفظ مشفر داخل السكربت.
 
 const TZ = 'Asia/Riyadh';
-const WORK_CAL = '73pn4mpu95d1jso0c7hbifgv5in00got@import.calendar.google.com';
 const TABS = ['items', 'jobs', 'daily', 'manual', 'meta'];
 
 function doGet() {
@@ -112,7 +111,7 @@ function calendar() {
     });
   };
   try { add(CalendarApp.getDefaultCalendar(), false); } catch (x) {}
-  try { add(CalendarApp.getCalendarById(WORK_CAL), true); } catch (x) {}
+  try { CalendarApp.getAllCalendars().forEach(c => { if (/@import\.calendar\.google\.com$/.test(c.getId())) add(c, true); }); } catch (x) {}
   return out;
 }
 
