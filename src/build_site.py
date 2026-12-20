@@ -33,8 +33,8 @@ HEAD = """
 TAIL = """<script>
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function(){});
 (function(){var t=Date.now();document.addEventListener("visibilitychange",function(){
- if(!document.hidden&&Date.now()-t>10*60*1000)location.reload();});
- setInterval(function(){if(!document.hidden)location.reload()},30*60*1000);})();
+ if(!document.hidden&&Date.now()-t>10*60*1000&&!(window.kafuBusy&&kafuBusy()))location.reload();});
+ setInterval(function(){if(!document.hidden&&!(window.kafuBusy&&kafuBusy()))location.reload()},30*60*1000);})();
 </script>"""
 
 MANIFEST = {
@@ -60,7 +60,7 @@ self.addEventListener("fetch",e=>{if(e.request.method!=="GET")return;
 
 README = """# كفو — لوحة حياتي
 
-لوحة شخصية: الخطوة الجاية، المهام، التقديمات والمتابعات، التطوير، والصحة.
+لوحة شخصية من 5 صفحات: اليوم، المهام، الوظايف، أسبوعي (عادات ومراجعة)، وصحتي.
 تصميم زجاجي، وألوانها تتغير حسب الوقت (صبح، ظهر، مغرب، ليل). تشتغل على الكمبيوتر والآيباد والجوال، وتنزل كتطبيق (PWA).
 
 - `index.html`: اللوحة نفسها. ينبنيها `src/build_dashboard.py` من ملفات أحمد على جهازه، والملفات هذي ما ترتفع هنا.
@@ -104,7 +104,7 @@ def build_site():
     page = page.replace("</title>", "</title>" + HEAD, 1).replace("</body>", TAIL + "</body>", 1)
     # Write only when the content changed (not just the clock), so GitHub gets a commit only for real changes.
     old = SITE / "index.html"
-    strip = lambda s: re.sub(r"آخر تحديث \d{1,2}:\d{2}", "", s)
+    strip = lambda s: re.sub(r"البيانات من \d{1,2}:\d{2}", "", s)
     if not old.exists() or strip(old.read_text(encoding="utf-8")) != strip(page):
         old.write_text(page, encoding="utf-8")
     (SITE / "manifest.webmanifest").write_text(json.dumps(MANIFEST, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -116,6 +116,9 @@ def build_site():
     src.mkdir(exist_ok=True)
     for name in ("build_dashboard.py", "health_view.py", "build_site.py", "kafu_app.pyw"):
         (src / name).write_text((HERE / name).read_text(encoding="utf-8"), encoding="utf-8")
+    (src / "page").mkdir(exist_ok=True)
+    for name in ("app.css", "app.js"):
+        (src / "page" / name).write_text((HERE / "page" / name).read_text(encoding="utf-8"), encoding="utf-8")
     wsrc = src / "iphone-widget"
     wsrc.mkdir(exist_ok=True)
     for name in ("widget.js", "widget.json"):
