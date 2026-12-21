@@ -26,12 +26,16 @@ function status(t){document.querySelectorAll("[data-sync]").forEach(function(e){
 function flush(k){var q=queue[k];if(!q||q.on)return;q.on=true;q.again=false;var v=S[k]||{gone:1},p;
  if(db)p=db.doc("k/"+k).set(v);
  else if(LOCAL)p=fetch("/state",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({k:k,v:v})}).then(function(r){if(!r.ok)throw 0});
- else p=new Promise(function(ok,no){try{localStorage.setItem(KEY,JSON.stringify(S));ok()}catch(e){no(e)}});
+ else p=new Promise(function(ok,no){try{var c=saved();c[k]=v;localStorage.setItem(KEY,JSON.stringify(c));S=c;ok()}catch(e){no(e)}}); /* another tab may have saved since */
  p.then(function(){q.on=false;if(q.again)flush(k);else delete queue[k]},function(){delete queue[k];toast("ما انحفظ، جرب مرة ثانية")})}
 function put(k,v,quiet){if(!ready){toast("لحظة، أحمل تسجيلك");return false}S[k]=v;if(queue[k])queue[k].again=true;else queue[k]={};flush(k);if(!quiet)render();return true}
-function patch(k,o,quiet){return put(k,Object.assign({},S[k],o),quiet)}
+/* An edit keeps the tracker's value it replaced (b). When the tracker changes that value later, the tracker wins. */
+function base(k){var m=/^(task|app)_(.+)$/.exec(k);return m?D[m[1]+"s"].filter(function(x){return x.id===m[2]})[0]:null}
+function over(k,x){var s=S[k]||{},b=s.b||{},r=Object.assign({k:k},x);Object.keys(s).forEach(function(f){if(f!=="b"&&!(f in b&&b[f]!==(x[f]==null?"":x[f])))r[f]=s[f]});return r}
+function patch(k,o,quiet){var x=base(k),n=Object.assign({},S[k],o);if(x){n.b=Object.assign({},n.b);Object.keys(o).forEach(function(f){n.b[f]=x[f]==null?"":x[f]})}return put(k,n,quiet)}
+function changed(x,o){var r={};Object.keys(o).forEach(function(f){if(o[f]!==(x[f]==null?"":x[f]))r[f]=o[f]});return r}
 function change(k,o,msg){var old=S[k];if(patch(k,o))toast(msg,function(){put(k,old||(/^(capp|add)_/.test(k)?{gone:1}:{}))})}
-function start(){ready=true;old();render()}
+function start(){ready=true;old();D.tasks.forEach(function(x){var a="task_"+x.old,k="task_"+x.id;if(S[a]&&!S[k])put(k,S[a],true)});render();ring()}
 function old(){ /* ticks saved by the previous version of this page on this device */
  if(ls("kafu_v3_moved"))return;var map=["phone","dark","family","walk"],i,k,v;
  try{for(i=0;i<localStorage.length;i++){k=localStorage.key(i);if(!/^kafu_in_\d{4}-/.test(k))continue;v=JSON.parse(localStorage.getItem(k))||{};k="day_"+k.slice(8);if(S[k])continue;
@@ -43,17 +47,18 @@ function load(){
    function(){clearTimeout(slow);status("انقطعت المزامنة، حدّث الصفحة")})}).catch(function(){clearTimeout(slow);db=null;device()})}
  else if(LOCAL)fetch("/state").then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(j){S=j;status("محفوظ على الكمبيوتر");start()}).catch(function(){status("ما قدرت أفتح تسجيلك، أعد تشغيل كفو")});
  else device()}
-function device(){try{S=JSON.parse(localStorage.getItem(KEY))||{}}catch(e){S={}}status("محفوظ على هالجهاز بس");start()}
+function saved(){try{return JSON.parse(localStorage.getItem(KEY))||{}}catch(e){return{}}}
+function device(){S=saved();status("محفوظ على هالجهاز بس");start();addEventListener("storage",function(e){if(e.key===KEY){S=saved();if(!typing())render()}})}
 function typing(){var a=document.activeElement;return !!a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)||$("#dlg").open}
 window.kafuBusy=function(){return typing()||Object.keys(queue).length>0};
 
 /* model */
 function keys(p){return Object.keys(S).filter(function(k){return k.indexOf(p)===0&&!S[k].gone})}
-function tasks(){var t=today();return D.tasks.map(function(x){return Object.assign({k:"task_"+x.id},x,S["task_"+x.id])}).concat(keys("add_").map(function(k){return Object.assign({k:k,mine:1,n:""},S[k])})).filter(function(x){return!x.gone}).sort(function(a,b){
+function tasks(){var t=today();return D.tasks.map(function(x){return over("task_"+x.id,x)}).concat(keys("add_").map(function(k){return Object.assign({k:k,mine:1,n:""},S[k])})).filter(function(x){return!x.gone}).sort(function(a,b){
   function r(x){return!x.due?3:x.due===t?0:x.due<t?1:2}return r(a)-r(b)||(b.hot?1:0)-(a.hot?1:0)||(a.due||"").localeCompare(b.due||"")||(a.tm||"99").localeCompare(b.tm||"99")})}
 function open_(){return tasks().filter(function(x){return!x.done})}
 var ST={applied:"قدّمت",review:"رد أو مراجعة",interview:"مقابلة",offer:"عرض",rejected:"رفض"};
-function apps(){return D.apps.map(function(x){return Object.assign({k:"app_"+x.id},x,S["app_"+x.id])}).concat(keys("capp_").map(function(k){return Object.assign({k:k,mine:1,st:"applied"},S[k])})).filter(function(x){return!x.gone}).sort(function(a,b){return(a.fu||"9").localeCompare(b.fu||"9")})}
+function apps(){return D.apps.map(function(x){return over("app_"+x.id,x)}).concat(keys("capp_").map(function(k){return Object.assign({k:k,mine:1,st:"applied"},S[k])})).filter(function(x){return!x.gone}).sort(function(a,b){return(a.fu||"9").localeCompare(b.fu||"9")})}
 function live(a){return a.st!=="rejected"&&a.st!=="offer"}
 function late(){return apps().filter(function(a){return live(a)&&a.fu&&diff(a.fu)<=0})}
 function jobs(){return D.jobs.map(function(x){return Object.assign({k:"job_"+x.id},x,S["job_"+x.id])})}
@@ -95,7 +100,7 @@ function inputs(){var t=today(),x=day(t),H=habits(),n=H.filter(function(h){retur
  return"<h2>إدخالاتك <small>"+n+" من "+H.length+'</small></h2><div class="habs">'+H.map(function(h){return habBtn(h,t)}).join("")+'</div><div class="inp"><div><span>موية (كوب)</span><button type="button" class="sq" data-a="water" data-k="-1" aria-label="نقص كوب">−</button><b class="num">'+(+x.w||0)+'</b><button type="button" class="sq" data-a="water" data-k="1" aria-label="زيد كوب">+</button></div><div><span>مزاجك (1 تعبان، 5 ممتاز)</span>'+[1,2,3,4,5].map(function(i){return'<button type="button" class="sq" data-a="mood" data-k="'+i+'" aria-pressed="'+(x.m===i)+'">'+i+"</button>"}).join("")+"</div></div>"}
 function vToday(){html("#focus",focusCard());html("#day",dayCard());
  var L=open_().filter(function(x){return x.due&&diff(x.due)<=0}),N=open_().filter(function(x){return x.due&&diff(x.due)>0}).slice(0,3),l=late().length;
- html("#tlist",(L.length?L.slice(0,6).map(taskRow).join(""):'<li class="empty">خلصت مهام اليوم.</li>')+(L.length<4?N.map(taskRow).join(""):""));html("#tcount",L.length?cnt(L.length,"مهمة وحدة","مهمتين","مهام","مهمة"):"");
+ html("#tlist",(L.length?L.slice(0,6).map(taskRow).join(""):'<li class="empty">خلصت مهام اليوم.</li>')+(L.length>6?'<li class="row">'+btn("view","باقي "+cnt(L.length-6,"مهمة وحدة","مهمتين","مهام","مهمة")+"، اعرض الكل","sm","tasks")+"</li>":"")+(L.length<4?N.map(taskRow).join(""):""));html("#tcount",L.length?cnt(L.length,"مهمة وحدة","مهمتين","مهام","مهمة"):"");
  var a=apps(),w=week()[0];html("#pulse",'<h2>البحث عن وظيفة</h2><div class="big"><div><b class="num">'+l+"</b><span>متابعات وصل وقتها</span></div><div><b class=\"num\">"+a.filter(function(x){return x.sent>=w}).length+'</b><span>تقديمات هالأسبوع</span></div><div><b class="num">'+a.filter(live).length+"</b><span>تنتظر رد</span></div></div>"+(l?'<ul style="margin-top:8px">'+late().slice(0,3).map(appRow).join("")+"</ul>":"")+'<p style="margin-top:10px">'+btn("view","كل التقديمات","sm","jobs")+"</p>");
  html("#inputs",inputs())}
 
@@ -150,10 +155,10 @@ function ask(title,body,save,del){dlg.innerHTML='<form method="dialog"><h2>'+tit
 dlg.addEventListener("close",function(){var f=onSave;onSave=null;if(f)f(dlg.returnValue);dlg.returnValue=""});
 function inp(l,n,v,x){return'<label class="lab">'+l+'<input name="'+n+'" value="'+esc(v)+'" '+(x||"")+"></label>"}
 function sel(l,n,v,o){return'<label class="lab">'+l+'<select name="'+n+'">'+Object.keys(o).map(function(k){return'<option value="'+k+'"'+(k===v?" selected":"")+">"+o[k]+"</option>"}).join("")+"</select></label>"}
-function taskDlg(k){var x=tasks().filter(function(i){return i.k===k})[0];if(!x)return;ask("المهمة",inp("وش المهمة","t",x.t,"required")+inp("الموعد","due",x.due||"",'type="date"')+sel("القسم","a",x.a||"life",AREA)+inp("ملاحظة","n",x.n||""),function(f){change(k,{t:f.t.value.trim()||x.t,due:f.due.value,a:f.a.value,n:f.n.value.trim()},"انحفظت")},function(){change(k,{gone:1},"انحذفت من اللوحة")})}
+function taskDlg(k){var x=tasks().filter(function(i){return i.k===k})[0];if(!x)return;ask("المهمة",inp("وش المهمة","t",x.t,"required")+inp("الموعد","due",x.due||"",'type="date"')+sel("القسم","a",x.a||"life",AREA)+inp("ملاحظة","n",x.n||""),function(f){change(k,changed(x,{t:f.t.value.trim()||x.t,due:f.due.value,a:f.a.value,n:f.n.value.trim()}),"انحفظت")},function(){change(k,{gone:1},"انحذفت من اللوحة")})}
 function appDlg(k){var x=k?apps().filter(function(i){return i.k===k})[0]:{st:"applied",sent:today(),fu:add(today(),7)};if(!x)return;
  ask(k?"التقديم":"تقديم جديد",inp("الشركة","co",x.co||"","required")+inp("الوظيفة","role",x.role||"")+sel("المرحلة","st",x.st,ST)+inp("تاريخ التقديم","sent",x.sent||"",'type="date"')+inp("المتابعة الجاية","fu",x.fu||"",'type="date"')+inp("ملاحظة","note",x.note||""),
- function(f){change(k||"capp_"+Date.now().toString(36),{co:f.co.value.trim(),role:f.role.value.trim(),st:f.st.value,sent:f.sent.value,fu:f.fu.value,note:f.note.value.trim()},"انحفظ")},k?function(){change(k,{gone:1},"انحذف من اللوحة")}:null)}
+ function(f){var o={co:f.co.value.trim(),role:f.role.value.trim(),st:f.st.value,sent:f.sent.value,fu:f.fu.value,note:f.note.value.trim()};change(k||"capp_"+Date.now().toString(36),k?changed(x,o):o,"انحفظ")},k?function(){change(k,{gone:1},"انحذف من اللوحة")}:null)}
 function habRow(h){return'<div class="hrow"><input data-id="'+esc(h.id)+'" value="'+esc(h.t)+'" aria-label="العادة"><input type="number" min="1" max="7" value="'+h.g+'" aria-label="كم يوم بالأسبوع"><button type="button" class="sq" data-a="hdel" aria-label="شيل">×</button></div>'}
 function habDlg(){ask("عاداتك",'<p class="mut">العادة، وكم يوم بالأسبوع تكفيك.</p><div id="hrows">'+habits().map(habRow).join("")+'</div><p style="margin-top:10px">'+btn("hadd","+ عادة","sm")+"</p>",function(f){var L=[];f.querySelectorAll(".hrow").forEach(function(r){var i=r.querySelectorAll("input"),t=i[0].value.trim();if(t)L.push({id:i[0].dataset.id,t:t,g:Math.max(1,Math.min(7,+i[1].value||5))})});change("cfg_habits",{list:L},"انحفظت عاداتك")})}
 
@@ -165,8 +170,10 @@ var ACT={view:function(k){go(k)},skip:function(){skip++;vToday()},
  task:taskDlg,app:appDlg,newapp:function(){appDlg()},habits:habDlg,area:function(k){area=k;vTasks()},stage:function(k){stage=k;vJobs()},more:function(){more+=20;vJobs()},
  followed:function(k){change(k,{fu:add(today(),7)},"المتابعة الجاية بعد أسبوع")},nojob:function(k){change(k,{no:1},"ما عاد تطلع لك")},
  hab:function(k){setHab(today(),k)},cell:function(k,b){setHab(b.dataset.d,k)},water:function(k){var t=today();patch("day_"+t,{w:Math.max(0,Math.min(30,(+day(t).w||0)+ +k))})},mood:function(k){var t=today();patch("day_"+t,{m:day(t).m===+k?0:+k})},
- gdone:function(k){var t=today(),old=S["grow_"+k];if(!patch("grow_"+k,{d:t}))return;if(!has(t,"dev"))setHab(t,"dev");toast("كفو، جلسة خلصت",function(){put("grow_"+k,old||{})})},
+ gdone:function(k){var t=today(),old=S["grow_"+k];if(!patch("grow_"+k,{d:t}))return;var ticked=!has(t,"dev");if(ticked)setHab(t,"dev");toast("كفو، جلسة خلصت",function(){put("grow_"+k,old||{});if(ticked&&has(t,"dev"))setHab(t,"dev")})},
  hadd:function(){$("#hrows").insertAdjacentHTML("beforeend",habRow({id:"h"+Date.now().toString(36),t:"",g:3}))},hdel:function(k,b){b.parentNode.remove()}};
+/* The phone sleeps through the last second, so ring once whenever the time has passed. */
+function ring(){if(!timer)return;var r=Math.ceil((timer-Date.now())/1000),c=$("#clock");if(r>0){if(c)c.textContent=Math.floor(r/60)+":"+("0"+r%60).slice(-2)}else if(r>-3600&&ls("kafu_rung")!==String(timer)){ls("kafu_rung",String(timer));vToday();toast("خلص الوقت. كفو")}}
 function run(m,t){timer=Date.now()+m*6e4;ls("kafu_timer",String(timer));ls("kafu_timer_t",t);vToday();scrollTo(0,0)}
 document.addEventListener("click",function(e){var b=e.target.closest("[data-a]");if(b&&ACT[b.dataset.a])ACT[b.dataset.a](b.dataset.k,b)});
 document.querySelectorAll(".quick").forEach(function(f){f.addEventListener("submit",function(e){e.preventDefault();var i=f.querySelector("input"),t=i.value.trim(),d="";if(!t)return;
@@ -184,6 +191,7 @@ document.addEventListener("pointerover",tip);document.addEventListener("focusin"
 try{view=sessionStorage.getItem("kafu_view")||"today"}catch(e){}
 paint();render();go(view,true);load();
 setInterval(function(){paint();if(!typing())render()},60000);
-setInterval(function(){if(!timer)return;var r=Math.ceil((timer-Date.now())/1000),c=$("#clock");if(c&&r>0)c.textContent=Math.floor(r/60)+":"+("0"+r%60).slice(-2);else if(r===0){vToday();toast("خلص الوقت. كفو")}},1000);
+setInterval(ring,1000);
+document.addEventListener("visibilitychange",function(){if(!document.hidden){paint();if(!typing())render();ring()}});
 if(LOCAL)setInterval(function(){if(!document.hidden&&!window.kafuBusy())location.reload()},300000);
 })();

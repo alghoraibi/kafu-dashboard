@@ -59,7 +59,7 @@ def save_health(form):
         row = {"date": d}
         rows.append(row)
     for k, v in new.items():
-        if v:
+        if k in form:  # an empty value clears it (water back to 0)
             row[k] = v
     with HEALTH.open("w", encoding="utf-8", newline="") as f:
         w = csv.DictWriter(f, fieldnames=FIELDS, extrasaction="ignore")
@@ -82,7 +82,7 @@ def save_state(k, v):
         tmp.write_text(json.dumps(s, ensure_ascii=False, indent=1), encoding="utf-8")
         os.replace(tmp, STATE)
     if k.startswith("day_"):
-        save_health({"date": [k[4:]], "water": [str(v.get("w") or "")], "mood": [str(v.get("m") or "")]})
+        save_health({"date": [k[4:]], **{n: [str(v[f] or "")] for n, f in (("water", "w"), ("mood", "m")) if f in v}})
     return True
 
 

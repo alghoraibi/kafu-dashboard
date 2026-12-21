@@ -116,6 +116,18 @@ def key(*parts):
     return hashlib.sha1("|".join(parts).encode("utf-8")).hexdigest()[:10]
 
 
+# Tasks that must never reach the public page.
+SECRET = re.compile(r"كلم(?:ة|ه|ات)\s+(?:ال)?(?:سر|مرور)|(?<!\w)(?:و|ب|لل|ل|ال)*سري(?:ة|ه)?(?!\w)|باس\s?و+رد|(?<!\w)(?:ال)?باس(?!\w)"
+                    r"|رمز\s+(?:ال)?(?:تحقق|دخول|مرور)|pass\s?(?:word|code|phrase|key)|\b(?:pass|otp|pin)\b", re.I)
+
+
+def override(st, field, tracker):
+    """What he set on the page, unless the tracker changed that value afterwards (same rule as over() in app.js)."""
+    if field not in st or (st.get("b") or {}).get(field, tracker) != tracker:
+        return tracker
+    return st[field]
+
+
 def task_view(t):
     """A tracker line as title, note, link, time and area, so a row on the page stays short."""
     text = re.sub(r"\s+", " ", t["task"].replace("🔴", "")).strip()
@@ -138,7 +150,8 @@ def task_view(t):
     text = re.sub(r"\s+([:،])", r"\1", re.sub(r"\s+", " ", text)).strip(" :،")
     study = re.search(r"SHRM|PMP|IELTS|جلسة|سبرنت|داشبورد الأهلي", t["task"])
     job = re.search(r"وظايف|وظيفة|\bطلب|\bالطلب|سيرة|CV|BAE|أرامكو|MBRF|Petro", t["task"])
-    return {"id": key(t["task"], t["due"]), "t": text, "n": " · ".join(notes), "u": link, "due": t["due"] if to_date(t["due"]) else "",
+    # The id is the short title, so a new date or note keeps his ticks. "old" is the id used before 2026-12-21.
+    return {"id": key("task", text), "old": key(t["task"], t["due"]), "t": text, "n": " · ".join(notes), "u": link, "due": t["due"] if to_date(t["due"]) else "",
             "tm": tm, "hot": 1 if "🔴" in t["task"] + t["prio"] else 0, "a": "study" if study else "job" if job else "life"}
 
 
@@ -181,12 +194,17 @@ def build(public=False):
 
     tasks = read_open_tasks()
     if public:
-        tasks = [t for t in tasks if not re.search(r"سري|كلمة السر|password", t["task"], re.I)]
+        tasks = [t for t in tasks if not SECRET.search(" ".join((t["task"], t["prio"], t["status"])))]
     state = load_state()
+    seen = set()
     for t in tasks:
-        t["view"] = task_view(t)
-        t["st"] = state.get("task_" + t["view"]["id"], {})
-        t["d"] = days_left(to_date(t["st"].get("due") or t["due"]))
+        v = t["view"] = task_view(t)
+        if v["id"] in seen:  # two tasks with one title
+            v["id"] = v["old"]
+        seen.add(v["id"])
+        t["st"] = state.get("task_" + v["id"]) or state.get("task_" + v["old"]) or {}
+        t["when"] = override(t["st"], "due", v["due"])
+        t["d"] = days_left(to_date(t["when"]))
     if public:
         tasks = [t for t in tasks if not t["st"].get("done") and not t["st"].get("gone")]
     tasks.sort(key=lambda t: (t["d"] is None, t["d"] if t["d"] is not None else 0))
@@ -264,7 +282,7 @@ def build(public=False):
     wdata = {
         "at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "next": cut(nx, 36), "note": cut(nn, 50),
-        "tasks": [{"t": cut(split_time(t["task"])[0], 34), "due": t["st"].get("due") or t["view"]["due"], "at": split_time(t["task"])[1]}
+        "tasks": [{"t": cut(split_time(t["task"])[0], 34), "due": t["when"], "at": split_time(t["task"])[1]}
                   for t in tasks_open[:8]],
         "follow": [{"t": cut(a.get("job"), 30), "due": a.get("next_followup")} for a in fol[:4]],
         "streak": streak, "steps": int(h_today["steps"]) if h_today.get("steps") is not None else -1,
